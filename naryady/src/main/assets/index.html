@@ -342,6 +342,21 @@ body.nar main{display:block;max-width:900px;margin:0 auto}
 <div class="ngr" id="nGr"></div>
 <button class="p wide" id="nSend"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12l16-8-6 16-3-7z"/></svg>Отправить наряды</button>
 <div id="nSetHold" hidden><div class="cd" id="nSetBox">
+<details id="financeBox" hidden>
+  <summary class="lb">Интеграция с ChatGPT</summary>
+  <p class="s">На ваш сервер уйдут даты, количества и суммы по партиям, итоги и премии. Чертежи и названия деталей останутся на телефоне.</p>
+  <div id="financeSetup">
+    <label class="f"><span>Сервер</span><input id="financeUrl" type="url" placeholder="https://…" autocomplete="off"></label>
+    <label class="f"><span>Ключ телефона</span><input id="financeKey" type="password" autocomplete="off"></label>
+    <button class="p" id="financeOn">Включить и синхронизировать</button>
+  </div>
+  <div class="row" id="financeControls">
+    <button id="financeSync">Синхронизировать</button>
+    <button id="financeOff">Отключить и отозвать доступ</button>
+  </div>
+  <p class="s" id="financeState" role="status"></p>
+  <div class="s">В веб-версии ChatGPT откройте «Плагины» → «+» → Add custom MCP server, если этот пункт доступен. Введите адрес сервера с /mcp, выберите OAuth, укажите данные клиента и подтвердите вход. В чате выберите @Наряды. Отзыв удалит снимок при следующем подключении к серверу.</div>
+</details>
 <div class="pg"><label class="f"><span>Коэффициент</span><input id="nCoef" inputmode="decimal"></label><label class="f"><span>Налог, %</span><input id="nTax" inputmode="decimal"></label><label class="f"><span>Премия, %</span><input id="nPrem" inputmode="decimal"></label><label class="f"><span>Многост. сумма ×</span><input id="nMsK" inputmode="decimal"></label><label class="f"><span>Многост. премия, %</span><input id="nPremMs" inputmode="decimal"></label></div>
 <div class="s">Конечная цена = цена × коэффициент (если не задана своя). Премия — процент от нарядов после налога (по многостаночке свой процент), выплачивается в следующем месяце. Копия сохраняется вместе с чертежами.</div>
 <div class="lb" style="margin:6px 0 0">Повышение расценок</div><div id="nRaises"></div><div class="row" style="margin:0"><label class="f" style="flex:1"><span>Поднять на, %</span><input id="nRpct" inputmode="decimal" placeholder="0"></label><button class="p" id="nRadd">Добавить</button></div><div class="s" id="nRhint"></div>
@@ -375,10 +390,15 @@ var MNr=['января','февраля','марта','апреля','мая','�
 function monr(k){return MNr[+k.slice(5)-1]+' '+k.slice(0,4)}
 var MNg=['январь','февраль','март','апрель','май','июнь','июль','август','сентябрь','октябрь','ноябрь','декабрь'];
 var SEED={"v":1,"coef":1.82,"tax":13,"prem":70,"parts":[],"m":{}};
-var D=ST.get('nar',null);if(!D||!D.parts){D=JSON.parse(JSON.stringify(SEED));ST.set('nar',D)}if(!D.m)D.m={};if(D.premMs===undefined)D.premMs=90;if(D.msK===undefined)D.msK=0.8;
+var D=ST.get('nar',null);
+var hadSavedOrders=!!(D && D.parts);
+if(!D||!D.parts){D=JSON.parse(JSON.stringify(SEED));ST.set('nar',D)}if(!D.m)D.m={};if(D.premMs===undefined)D.premMs=90;if(D.msK===undefined)D.msK=0.8;
 var pad=function(n){return (n<10?'0':'')+n},now=new Date(),curK=now.getFullYear()+'-'+pad(now.getMonth()+1);
 var MK=curK,HALF=(function(){var h=ST.get('narHalf',null);return h==='a'||h==='p'?h:(now.getDate()<=15?'a':'p')})(),ONLY=false,HN={a:'Аванс',p:'Получка'};
-function sv(){ST.set('nar',D)}
+function sv(){
+  ST.set('nar',D);
+  if (window.Android && Android.financeStatus) syncSavedOrders(true);
+}
 function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
 function num(v){var x=parseFloat(String(v).replace(/\s/g,'').replace(',','.'));return isNaN(x)?null:x}
 function shift(k,n){var y=+k.slice(0,4),m=+k.slice(5)-1+n;y+=Math.floor(m/12);m=((m%12)+12)%12;return y+'-'+pad(m+1)}
@@ -555,6 +575,79 @@ var filled=Object.keys(D.m).filter(has).sort();if(filled.length)MK=filled[filled
 $('nRadd').onclick=function(){var v=num($('nRpct').value);if(!(v>0))return;(D.raises=D.raises||[]).push({f:MK,pct:v});D.raises.sort(function(a,b){return a.f<b.f?-1:1});$('nRpct').value='';sv();render()};
 $('nRaises').onclick=function(e){var b=e.target.closest('[data-rdel]');if(!b)return;if(!b.classList.contains('arm')){b.classList.add('arm');b.textContent='Отменить?';return}D.raises.splice(+b.dataset.rdel,1);sv();render()};
 $('nGear').onclick=function(){var s=sheet('<div class="hd"><div><b>Настройки</b><small>расчёт, резервная копия, обновления</small></div><button class="ib" id="nX" aria-label="Закрыть">✕</button></div>');s.appendChild($('nSetBox'));$('nX').onclick=close};
+// Runs inside nar.js to use the exact same price, tax and bonus rules.
+function financeSnapshot() {
+  const rows = [], payroll = [];
+  const months = new Set(Object.keys(D.m));
+  for (const month of Object.keys(D.m).sort()) {
+    const record = M(month);
+    for (const half of ['a','p']) {
+      for (const [partId, batches] of Object.entries(record[half])) {
+        const part = P(partId);
+        if (!part && batches.length) throw Error('Нет расценки для партии');
+        for (const batch of batches) {
+          const quantity = bv(batch);
+          const gross = price(part, month) * quantity * (bm(batch) ? D.msK : 1);
+          const net = gross * (1 - D.tax / 100);
+          const bonus = net * (bm(batch) ? D.premMs : D.prem) / 100;
+          rows.push({month, half, day: bd(batch), quantity, gross, net, bonus});
+        }
+      }
+    }
+    if (has(month)) months.add(shift(month, 1));
+  }
+  for (const month of months) {
+    const c = calc(month), previous = prevPrem(month);
+    const known = previous.man || has(shift(month,-1));
+    if (!known && !has(month)) continue;
+    payroll.push({month, advance: c.na, second: c.np, net: c.n,
+      earnedBonus: c.pr, previousBonus: known ? previous.v : null,
+      manual: !!previous.man, total: c.n + previous.v});
+  }
+  return JSON.stringify({rows, payroll});
+}
+
+function financeStatus() {
+  const status = JSON.parse(Android.financeStatus());
+  $('financeSetup').hidden = status.enabled || status.revoking;
+  $('financeControls').style.display = status.enabled || status.revoking ? 'flex' : 'none';
+  $('financeSync').disabled = !status.enabled;
+  const last = status.last ? new Date(status.last).toLocaleString('ru-RU') : 'ещё не было';
+  $('financeState').textContent = status.message + ' · Последняя синхронизация — ' + last;
+  return status;
+}
+
+function syncSavedOrders(checkSave) {
+  try {
+    if (!financeStatus().enabled) return;
+    const stored = localStorage.getItem('nar');
+    if (!stored || (checkSave && stored !== JSON.stringify(D))) throw Error('Ошибка сохранения');
+    Android.syncFinance(financeSnapshot());
+    financeStatus();
+  } catch (error) {
+    $('financeState').textContent = 'Синхронизация не выполнена. ' + error.message;
+  }
+}
+
+if (window.Android && Android.financeStatus) {
+  const box = $('financeBox');
+  box.hidden = false;
+  $('financeOn').onclick = function() {
+    const error = Android.enableFinance($('financeUrl').value.trim(), $('financeKey').value.trim());
+    $('financeKey').value = '';
+    if (error) { $('financeState').textContent = error; return; }
+    syncSavedOrders();
+  };
+  $('financeOff').onclick = function() { Android.revokeFinance(); financeStatus(); };
+  $('financeSync').onclick = () => syncSavedOrders();
+  let refresh;
+  box.ontoggle = function() {
+    clearInterval(refresh);
+    if (box.open) { financeStatus(); refresh = setInterval(financeStatus, 3000); }
+  };
+  if (financeStatus().enabled && hadSavedOrders) syncSavedOrders();
+}
+
 $('t6').hidden=false;render();
 })();
 

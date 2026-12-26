@@ -6,10 +6,15 @@ var MNr=['января','февраля','марта','апреля','мая','�
 function monr(k){return MNr[+k.slice(5)-1]+' '+k.slice(0,4)}
 var MNg=['январь','февраль','март','апрель','май','июнь','июль','август','сентябрь','октябрь','ноябрь','декабрь'];
 var SEED=__SEED__;
-var D=ST.get('nar',null);if(!D||!D.parts){D=JSON.parse(JSON.stringify(SEED));ST.set('nar',D)}if(!D.m)D.m={};if(D.premMs===undefined)D.premMs=90;if(D.msK===undefined)D.msK=0.8;
+var D=ST.get('nar',null);
+var hadSavedOrders=!!(D && D.parts);
+if(!D||!D.parts){D=JSON.parse(JSON.stringify(SEED));ST.set('nar',D)}if(!D.m)D.m={};if(D.premMs===undefined)D.premMs=90;if(D.msK===undefined)D.msK=0.8;
 var pad=function(n){return (n<10?'0':'')+n},now=new Date(),curK=now.getFullYear()+'-'+pad(now.getMonth()+1);
 var MK=curK,HALF=(function(){var h=ST.get('narHalf',null);return h==='a'||h==='p'?h:(now.getDate()<=15?'a':'p')})(),ONLY=false,HN={a:'Аванс',p:'Получка'};
-function sv(){ST.set('nar',D)}
+function sv(){
+  ST.set('nar',D);
+  if (window.Android && Android.financeStatus) syncSavedOrders(true);
+}
 function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
 function num(v){var x=parseFloat(String(v).replace(/\s/g,'').replace(',','.'));return isNaN(x)?null:x}
 function shift(k,n){var y=+k.slice(0,4),m=+k.slice(5)-1+n;y+=Math.floor(m/12);m=((m%12)+12)%12;return y+'-'+pad(m+1)}
@@ -186,5 +191,6 @@ var filled=Object.keys(D.m).filter(has).sort();if(filled.length)MK=filled[filled
 $('nRadd').onclick=function(){var v=num($('nRpct').value);if(!(v>0))return;(D.raises=D.raises||[]).push({f:MK,pct:v});D.raises.sort(function(a,b){return a.f<b.f?-1:1});$('nRpct').value='';sv();render()};
 $('nRaises').onclick=function(e){var b=e.target.closest('[data-rdel]');if(!b)return;if(!b.classList.contains('arm')){b.classList.add('arm');b.textContent='Отменить?';return}D.raises.splice(+b.dataset.rdel,1);sv();render()};
 $('nGear').onclick=function(){var s=sheet('<div class="hd"><div><b>Настройки</b><small>расчёт, резервная копия, обновления</small></div><button class="ib" id="nX" aria-label="Закрыть">✕</button></div>');s.appendChild($('nSetBox'));$('nX').onclick=close};
+/*__FINANCE__*/
 $('t6').hidden=false;render();
 })();

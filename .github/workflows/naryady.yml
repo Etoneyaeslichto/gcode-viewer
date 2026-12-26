@@ -2,7 +2,7 @@ name: Build Naryady
 
 on:
   push:
-    branches: [main, master]
+    branches: [main, master, codex/naryady-mcp]
     paths: ['naryady/**']
   workflow_dispatch:
 
@@ -33,7 +33,14 @@ jobs:
       - name: Rename APK
         run: cp naryady/build/outputs/apk/release/naryady-release.apk Naryady-1.0.${{ github.run_number }}.apk
 
+      - uses: actions/upload-artifact@v4
+        if: github.ref_name == 'codex/naryady-mcp'
+        with:
+          name: Naryady-MCP
+          path: Naryady-*.apk
+
       - uses: softprops/action-gh-release@v2
+        if: github.ref_name != 'codex/naryady-mcp'
         with:
           tag_name: naryady-v1.0.${{ github.run_number }}
           name: Наряды 1.0.${{ github.run_number }}
@@ -42,6 +49,7 @@ jobs:
           make_latest: false
 
   iphone:
+    if: github.ref_name != 'codex/naryady-mcp'
     runs-on: ubuntu-latest
     concurrency:
       group: gh-pages

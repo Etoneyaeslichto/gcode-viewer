@@ -1,0 +1,13 @@
+services:
+  orders:
+    build: .
+    restart: unless-stopped
+    env_file: /etc/naryady.env
+    network_mode: host
+    volumes:
+      - orders-data:/var/lib/naryady
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+volumes:
+  orders-data:

@@ -60,7 +60,11 @@ public class MainActivity extends Activity {
         s.setTextZoom(100);
 
         web.addJavascriptInterface(new Bridge(), "Android");
-        web.setWebViewClient(new WebViewClient());
+        web.setWebViewClient(new WebViewClient() {
+            @Override public boolean shouldOverrideUrlLoading(WebView view, android.webkit.WebResourceRequest request) {
+                return !"file:///android_asset/index.html".equals(request.getUrl().toString());
+            }
+        });
         web.setWebChromeClient(new WebChromeClient() {
             @Override
             public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback,
@@ -219,6 +223,18 @@ public class MainActivity extends Activity {
     }
 
     private class Bridge {
+        @JavascriptInterface public String financeStatus() {
+            return FinanceJob.status(MainActivity.this);
+        }
+        @JavascriptInterface public String enableFinance(String url, String key) {
+            return FinanceJob.enable(MainActivity.this, url, key);
+        }
+        @JavascriptInterface public void syncFinance(String body) throws Exception {
+            if (body != null) FinanceJob.enqueue(MainActivity.this, body);
+        }
+        @JavascriptInterface public void revokeFinance() throws Exception {
+            FinanceJob.enqueue(MainActivity.this, null);
+        }
         private File drawing(String name) {
             File d = new File(getFilesDir(), "drawings");
             if (!d.exists()) {
