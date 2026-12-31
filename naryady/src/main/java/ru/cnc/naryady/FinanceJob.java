@@ -90,23 +90,27 @@ public final class FinanceJob extends JobService {
             .put("revision", Math.max(System.currentTimeMillis(), data.optLong("revision")+1))
             .put("message",snapshot == null ? "Ожидается отзыв доступа" : "Ожидается отправка");
         write(context,data);
-        JobScheduler scheduler = context.getSystemService(JobScheduler.class);
-        JobInfo job = new JobInfo.Builder(JOB, new ComponentName(context, FinanceJob.class))
-            .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPersisted(true)
-            .setBackoffCriteria(30000, JobInfo.BACKOFF_POLICY_EXPONENTIAL).build();
-        if (scheduler.schedule(job) != JobScheduler.RESULT_SUCCESS) {
-            write(context,data.put("message","Не удалось запланировать отправку. Повторите вручную"));
+        try {
+            JobScheduler scheduler = context.getSystemService(JobScheduler.class);
+            JobInfo job = new JobInfo.Builder(JOB, new ComponentName(context, FinanceJob.class))
+                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPersisted(true)
+                .setBackoffCriteria(30000, JobInfo.BACKOFF_POLICY_EXPONENTIAL).build();
+            if (scheduler.schedule(job) != JobScheduler.RESULT_SUCCESS) {
+                write(context,data.put("message","Фоновая отправка недоступна. Пробую отправить сейчас"));
+            }
+        } catch (RuntimeException error) {
+            write(context,data.put("message","Фоновая отправка недоступна. Пробую отправить сейчас"));
         }
         Context app = context.getApplicationContext();
         WORKER.submit(() -> {
-            try { send(app); } catch (Exception ignored) { }
+            try { send(app); } catch (Exception error) { reportFailure(app,error); }
         });
     }
 
     @Override public boolean onStartJob(JobParameters params) {
         running = WORKER.submit(() -> {
             boolean retry = true;
-            try { retry = send(this); } catch (Exception ignored) { }
+            try { retry = send(this); } catch (Exception error) { reportFailure(this,error); }
             if (!Thread.currentThread().isInterrupted()) jobFinished(params,retry);
         });
         return true;
@@ -117,13 +121,29 @@ public final class FinanceJob extends JobService {
         return true;
     }
 
+    private static synchronized void reportFailure(Context context, Exception error) {
+        try {
+            JSONObject data = read(context);
+            if (!data.has("key")) return;
+            write(context,data.put("message","Ошибка отправки (" + error.getClass().getSimpleName()
+                + "). Повторите синхронизацию"));
+        } catch (Exception storageError) {
+            android.util.Log.e("NaryadyFinance","Не удалось сохранить статус отправки");
+        }
+    }
+
     private static boolean send(Context context) throws Exception {
         JSONObject data;
-        synchronized (FinanceJob.class) { data = read(context); }
+        synchronized (FinanceJob.class) {
+            data = read(context);
+            if (!data.has("key") || (!data.optBoolean("revoking") && !data.has("body"))) return false;
+            write(context,data.put("message",data.optBoolean("revoking") ? "Отзываю доступ…" : "Отправляю…"));
+        }
         boolean revoke = data.optBoolean("revoking");
         if (!data.has("key") || (!revoke && !data.has("body"))) return false;
         HttpsURLConnection http = (HttpsURLConnection) new URL(data.getString("url") + "/snapshot").openConnection();
         int code = 0;
+        String networkFailure = "";
         try {
             http.setInstanceFollowRedirects(false);
             http.setConnectTimeout(15000);
@@ -139,8 +159,9 @@ public final class FinanceJob extends JobService {
                 }
             }
             code = http.getResponseCode();
-        } catch (IOException ignored) {
-            // Keep the encrypted queue until Android can retry.
+        } catch (IOException error) {
+            // Only the exception type is shown. URLs, keys and payloads stay private.
+            networkFailure = " (" + error.getClass().getSimpleName() + ")";
         } finally { http.disconnect(); }
         synchronized (FinanceJob.class) {
             if (read(context).optLong("revision") != data.optLong("revision")) return false;
@@ -157,7 +178,7 @@ public final class FinanceJob extends JobService {
                 return false;
             }
             write(context,data.put("message",(revoke ? "Отзыв не подтверждён" : "Ошибка синхронизации")
-                + (code == 0 ? " · нет связи" : " · HTTP " + code)));
+                + (code == 0 ? " · нет связи" + networkFailure : " · HTTP " + code)));
             return code == 0 || code >= 500 || code == 429;
         }
     }
