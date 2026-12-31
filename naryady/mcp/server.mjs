@@ -11,7 +11,10 @@ if (!/^https:\/\/[a-z0-9.-]+$/.test(ORIGIN) || !DB_PATH ||
     new Set([PHONE_KEY,LOGIN_KEY,CLIENT_SECRET]).size!==3) throw Error('Check server environment');
 const resource = ORIGIN+'/mcp';
 const client = 'naryady';
-const redirect = 'https://chatgpt.com/connector_platform_oauth_redirect';
+const redirect = process.env.OAUTH_REDIRECT_URI || 'https://chatgpt.com/connector_platform_oauth_redirect';
+if (!/^https:\/\/chatgpt\.com\/(connector\/oauth\/[A-Za-z0-9_-]+|connector_platform_oauth_redirect)$/.test(redirect)) {
+  throw Error('Invalid OAuth callback');
+}
 const scope = 'orders.read';
 const random = ()=>randomBytes(32).toString('base64url');
 const digest = value=>createHash('sha256').update(value).digest('base64url');
@@ -88,12 +91,12 @@ const service = httpServer(async (req,res)=>{
           params.get('resource')!==resource ||
           (params.get('scope')||scope).split(' ').some(item=>![scope,'offline_access'].includes(item))) return reply(400);
       if (req.method==='GET') {
+        res.setHeader('Referrer-Policy','strict-origin');
         res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});
         return res.end('<meta name="viewport" content="width=device-width"><h2>Наряды</h2><p>Разрешить ChatGPT читать партии, заработок и премии?</p><form method="post"><label>Ключ входа <input name="key" type="password" required></label><button>Разрешить чтение</button></form>');
       }
       if (req.method!=='POST' || req.headers.origin!==ORIGIN ||
           !equal(new URLSearchParams(await body(req)).get('key')||'',LOGIN_KEY)) return reply(403);
-      if (!state()?.body) return reply(409,{error:'Сначала синхронизируйте телефон'});
       const target=new URL(redirect);
       target.searchParams.set('iss',ORIGIN);
       target.searchParams.set('state',params.get('state'));

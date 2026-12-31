@@ -97,12 +97,16 @@ public final class FinanceJob extends JobService {
         if (scheduler.schedule(job) != JobScheduler.RESULT_SUCCESS) {
             write(context,data.put("message","Не удалось запланировать отправку. Повторите вручную"));
         }
+        Context app = context.getApplicationContext();
+        WORKER.submit(() -> {
+            try { send(app); } catch (Exception ignored) { }
+        });
     }
 
     @Override public boolean onStartJob(JobParameters params) {
         running = WORKER.submit(() -> {
             boolean retry = true;
-            try { retry = send(); } catch (Exception ignored) { }
+            try { retry = send(this); } catch (Exception ignored) { }
             if (!Thread.currentThread().isInterrupted()) jobFinished(params,retry);
         });
         return true;
@@ -113,9 +117,9 @@ public final class FinanceJob extends JobService {
         return true;
     }
 
-    private boolean send() throws Exception {
+    private static boolean send(Context context) throws Exception {
         JSONObject data;
-        synchronized (FinanceJob.class) { data = read(this); }
+        synchronized (FinanceJob.class) { data = read(context); }
         boolean revoke = data.optBoolean("revoking");
         if (!data.has("key") || (!revoke && !data.has("body"))) return false;
         HttpsURLConnection http = (HttpsURLConnection) new URL(data.getString("url") + "/snapshot").openConnection();
@@ -139,20 +143,20 @@ public final class FinanceJob extends JobService {
             // Keep the encrypted queue until Android can retry.
         } finally { http.disconnect(); }
         synchronized (FinanceJob.class) {
-            if (read(this).optLong("revision") != data.optLong("revision")) return false;
+            if (read(context).optLong("revision") != data.optLong("revision")) return false;
             if (code == 204) {
-                if (revoke) state(this).delete();
+                if (revoke) state(context).delete();
                 else {
                     data.remove("body");
-                    write(this,data.put("last",System.currentTimeMillis()).put("message","Синхронизировано"));
+                    write(context,data.put("last",System.currentTimeMillis()).put("message","Синхронизировано"));
                 }
                 return false;
             }
             if (code == 401 && !data.has("last") && !revoke) {
-                write(this,new JSONObject().put("message","Ключ отклонён. Проверьте настройки сервера"));
+                write(context,new JSONObject().put("message","Ключ отклонён. Проверьте настройки сервера"));
                 return false;
             }
-            write(this,data.put("message",(revoke ? "Отзыв не подтверждён" : "Ошибка синхронизации")
+            write(context,data.put("message",(revoke ? "Отзыв не подтверждён" : "Ошибка синхронизации")
                 + (code == 0 ? " · нет связи" : " · HTTP " + code)));
             return code == 0 || code >= 500 || code == 429;
         }
